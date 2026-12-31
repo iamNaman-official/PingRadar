@@ -757,28 +757,45 @@ SQLite → PostgreSQL
 
 ## Query Optimization
 
-The dashboard currently has possible N+1 query situations.
+The dashboard's downtime calculation previously had an N+1 query problem when retrieving the latest `StatusCheck` for each active `Website`.
 
-Example:
+### Previous Query Pattern
 
-```
-Fetch websites
-
+```text
+Fetch active websites
         |
-
+        v
 Fetch latest StatusCheck separately
 for every website
 ```
 
-For small numbers of websites this works correctly.
+This resulted in additional database queries proportional to the number of active websites.
 
-At larger scale, improvements would include:
+### Implemented Optimization
 
-- `select_related()`
-- `prefetch_related()`
-- ORM annotations
-- Cached statistics
-- Better query planning
+Used Django's `Prefetch()` with an ordered and sliced queryset:
+
+```python
+active_websites = websites.filter(is_paused=False).prefetch_related(
+    Prefetch(
+        "checks",
+        queryset=StatusCheck.objects.order_by("-timestamp")[:1],
+        to_attr="latest_checks",
+    )
+)
+```
+
+This retrieves active websites and their latest status checks using batched database queries instead of individual lookups for each website.
+
+The sliced prefetch also ensures that only the latest status check per website is retrieved, rather than loading the complete monitoring history.
+
+### Remaining Optimization Opportunities
+
+- Use conditional aggregation and ORM annotations for website statistics.
+- Review template-level database access for additional N+1 queries.
+- Evaluate caching for frequently accessed dashboard statistics.
+- Measure query counts and execution time to validate performance improvements.
+- Continue reviewing query plans as monitoring data grows.
 
 ---
 
