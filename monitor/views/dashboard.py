@@ -1,7 +1,8 @@
 from django.contrib.auth.decorators import login_required
+from django.db.models import Prefetch
 from django.shortcuts import render
 
-from monitor.models import Website
+from monitor.models import StatusCheck, Website
 
 
 @login_required
@@ -14,9 +15,16 @@ def dashboard(request):
 
     down_sites = 0
 
-    for site in websites.filter(is_paused=False):
-        latest_check = site.latest_check()
-        if latest_check and not latest_check.is_up:
+    active_websites = websites.filter(is_paused=False).prefetch_related(
+        Prefetch(
+            'checks',
+            queryset=StatusCheck.objects.order_by('-timestamp')[:1],
+            to_attr='latest_checks',
+        ),
+    )
+
+    for site in active_websites:
+        if site.latest_checks and not site.latest_checks[0].is_up:
             down_sites += 1
 
     context = {
