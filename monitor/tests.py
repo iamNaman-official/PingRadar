@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.db.models import Count, Q
 from django.test import TestCase
 from django.urls import reverse
 
@@ -18,9 +19,20 @@ class WebsiteTestCase(TestCase):
             owner=self.user
         )
 
+    def get_annotated_website(self):
+        """Return the website with annotated status-check counts."""
+        return Website.objects.annotate(
+            total_checks=Count("checks"),
+            up_checks=Count(
+                "checks",
+                filter=Q(checks__is_up=True),
+            ),
+        ).get(pk=self.website.pk)
+
     def test_uptime_is_none_with_zero_checks(self):
+        annotated_website = self.get_annotated_website()
         self.assertIsNone(
-            self.website.uptime_percentage()
+            annotated_website.uptime_percentage()
         )
 
     def test_uptime_percentage_with_all_up_checks(self):
@@ -32,8 +44,9 @@ class WebsiteTestCase(TestCase):
             website=self.website,
             is_up=True
         )
+        annotated_website = self.get_annotated_website()
         self.assertEqual(
-            self.website.uptime_percentage(),
+            annotated_website.uptime_percentage(),
             100.0
         )
 
@@ -46,8 +59,9 @@ class WebsiteTestCase(TestCase):
             website=self.website,
             is_up=False
         )
+        annotated_website = self.get_annotated_website()
         self.assertEqual(
-            self.website.uptime_percentage(),
+            annotated_website.uptime_percentage(),
             50.0
         )
 

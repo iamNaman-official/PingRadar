@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import IntegrityError
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -83,7 +84,16 @@ def toggle_pause(request, website_id):
 @login_required
 def website_detail(request, website_id):
     """View to display details of a specific website."""
-    website = get_object_or_404(Website, id=website_id, owner=request.user)
+    website = get_object_or_404(
+        Website.objects.filter(owner=request.user).annotate(
+            total_checks=Count("checks"),
+            up_checks=Count(
+                "checks",
+                filter=Q(checks__is_up=True),
+            ),
+        ),
+        id=website_id,
+    )
 
     if request.method == "POST":
         timer = request.POST.get("timer")
