@@ -1,5 +1,5 @@
 from django.contrib.auth.decorators import login_required
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import render
 
 from monitor.models import StatusCheck, Website
@@ -8,18 +8,29 @@ from monitor.models import StatusCheck, Website
 @login_required
 def dashboard(request):
     """Dashboard view for logged-in users."""
-    websites = Website.objects.filter(owner=request.user)
-    total_sites = websites.count()
-    active_sites = websites.filter(is_paused=False).count()
-    paused_sites = websites.filter(is_paused=True).count()
+    base_websites = Website.objects.filter(owner=request.user)
+
+    site_stats = base_websites.aggregate(
+        total_sites=Count("id"),
+        active_sites=Count("id", filter=Q(is_paused=False)),
+        paused_sites=Count("id", filter=Q(is_paused=True)),
+    )
+
+    total_sites = site_stats["total_sites"]
+    active_sites = site_stats["active_sites"]
+    paused_sites = site_stats["paused_sites"]
 
     down_sites = 0
 
-    active_websites = websites.filter(is_paused=False).prefetch_related(
+    websites = base_websites.annotate(
+        total_checks=Count("checks"),
+        up_checks=Count("checks", filter=Q(checks__is_up=True)),
+    )
+    active_websites = base_websites.filter(is_paused=False).prefetch_related(
         Prefetch(
-            'checks',
-            queryset=StatusCheck.objects.order_by('-timestamp')[:1],
-            to_attr='latest_checks',
+            "checks",
+            queryset=StatusCheck.objects.order_by("-timestamp")[:1],
+            to_attr="latest_checks",
         ),
     )
 
