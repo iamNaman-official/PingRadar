@@ -325,20 +325,22 @@ Current limitations:
 
 ### Database Query Optimization
 
-The dashboard currently has potential N+1 query issues when retrieving website monitoring information.
+The dashboard's downtime calculation previously had an N+1 query issue because it retrieved the latest status check separately for each active website.
 
-Example:
+**Implemented improvement:**
 
-- Fetch all websites
-- Then fetch the latest status check for each website separately
+- Used Django's `Prefetch()` with an ordered, sliced queryset to retrieve only the latest `StatusCheck` for each active `Website`.
+- Replaced individual database lookups inside the website iteration with batched retrieval.
+- Avoided loading the complete status-check history when only the latest check was required.
 
-For a small number of websites this works correctly, but with a larger number of monitored websites it can create unnecessary database queries.
+This reduces database round trips in the dashboard's downtime calculation as the number of monitored websites grows.
 
-Future improvements:
+**Remaining improvements:**
 
-- Use Django ORM optimization techniques like `select_related()` and `prefetch_related()`
-- Use database annotations for aggregated data
-- Improve query planning and monitoring performance
+- Use conditional aggregation and database annotations to optimize website statistics.
+- Review template-level database access for additional N+1 queries.
+- Measure query counts and execution time to verify end-to-end dashboard performance.
+- Continue optimizing query planning as monitoring data grows.
 
 Future versions will focus on production deployment improvements.
 
