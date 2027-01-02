@@ -40,15 +40,6 @@ class Website(models.Model):
         """Returns the latest status check for the website."""
         return self.checks.first()
 
-    def response_time_history(self, limit: int = 20) -> dict[str, list]:
-        """Returns response time history for charts."""
-        checks = list(self.checks.all()[:limit])
-        checks.reverse()
-
-        return {
-            "labels": [check.timestamp.strftime("%H:%M:%S") for check in checks],
-            "response_times": [check.response_time_ms for check in checks],
-        }
 
     class Meta:
         ordering = ["-created_at"]

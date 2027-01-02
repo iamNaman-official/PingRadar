@@ -20,22 +20,29 @@ def dashboard(request):
     active_sites = site_stats["active_sites"]
     paused_sites = site_stats["paused_sites"]
 
+    websites = (
+        base_websites.annotate(
+            total_checks=Count("checks"),
+            up_checks=Count(
+                "checks",
+                filter=Q(checks__is_up=True),
+            ),
+        )
+        .prefetch_related(
+            Prefetch(
+                "checks",
+                queryset=StatusCheck.objects.order_by("-timestamp")[:1],
+                to_attr="latest_checks",
+            )
+        )
+    )
+
     down_sites = 0
 
-    websites = base_websites.annotate(
-        total_checks=Count("checks"),
-        up_checks=Count("checks", filter=Q(checks__is_up=True)),
-    )
-    active_websites = base_websites.filter(is_paused=False).prefetch_related(
-        Prefetch(
-            "checks",
-            queryset=StatusCheck.objects.order_by("-timestamp")[:1],
-            to_attr="latest_checks",
-        ),
-    )
+    for site in websites:
+        latest = site.latest_checks[0] if site.latest_checks else None
 
-    for site in active_websites:
-        if site.latest_checks and not site.latest_checks[0].is_up:
+        if not site.is_paused and latest and not latest.is_up:
             down_sites += 1
 
     context = {

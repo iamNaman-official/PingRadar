@@ -166,7 +166,7 @@
     {% if websites %}
     <div class="grid gap-3">
         {% for site in websites %}
-        {% with latest=site.latest_check %}
+        {% with latest=site.latest_checks|first %}
         <div class="bg-panel border border-border rounded-lg px-5 py-4 flex items-center justify-between transition
             {% if site.is_paused %}
                 opacity-70
