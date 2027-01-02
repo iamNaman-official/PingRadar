@@ -416,6 +416,47 @@ It allows developers to safely improve software without breaking existing functi
 
 ---
 
+# ORM Query Optimization
+
+Query optimization was implemented to improve dashboard and detail view performance.
+
+## Dashboard Optimization
+
+Used Django ORM techniques to eliminate N+1 queries:
+
+- `aggregate()` for counting websites
+- `annotate()` for per-website totals and uptime
+- `Prefetch()` with sliced queryset for batch-latest-check retrieval
+
+## Website Detail Optimization
+
+Optimized history retrieval:
+
+- Single query to fetch complete status-check history
+- `_build_check_history()` transforms data without additional database calls
+- Same data powers both table (latest 20) and chart (all) visualizations
+
+## Key Learning
+
+Understanding the difference between:
+
+- **Database retrieval**: Fetching objects from the database
+- **Python-side transformation**: Processing retrieved objects into alternative formats
+
+---
+
+# Database Constraints
+
+Added database-level validation using Django CheckConstraints:
+
+- Timer range validation (5-10800 seconds)
+- Response time non-negative validation
+- HTTP status code valid range validation (100-599)
+
+Database constraints provide a safety net to prevent invalid data regardless of how it's written.
+
+---
+
 # Phase 8: Code Quality and CI/CD
 
 To improve development workflow, automated quality checks were introduced.
@@ -586,14 +627,17 @@ AI acted as a learning companion and productivity tool while maintaining ownersh
 PingRadar currently supports:
 
 ✅ User authentication  
-✅ Website monitoring  
-✅ Async health checks  
-✅ Dashboard visualization  
-✅ Database tracking  
-✅ Automated testing  
-✅ CI pipeline  
-✅ Code quality checks  
-✅ Performance benchmarking  
+✅ Website monitoring
+✅ Async health checks
+✅ Dashboard visualization
+✅ Database tracking
+✅ Automated testing
+✅ CI pipeline
+✅ Code quality checks
+✅ Performance benchmarking
+✅ Database constraint validation (timer, response time, HTTP status codes)
+✅ ORM query optimization (aggregate, annotate, prefetch)
+✅ Monitoring history visualization (chart.js, tooltips, animations)
 
 
 ---
