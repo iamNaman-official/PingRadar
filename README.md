@@ -181,7 +181,15 @@ erDiagram
     WEBSITE ||--o{ STATUSCHECK : contains
 ```
 
-*Database improvements include unique constraints to prevent duplicate websites per user and indexing to improve status history queries.*
+*Database improvements include unique constraints to prevent duplicate websites per user, indexing to improve status history queries, and CheckConstraints for data validation.*
+
+### Database Constraints
+
+| Model | Constraint | Purpose |
+|-------|------------|---------|
+| Website | `timer_range_constraint` | Timer must be 5-10800 seconds |
+| StatusCheck | `response_time_non_negative` | Response time must be non-negative or NULL |
+| StatusCheck | `status_code_valid_range` | HTTP status code must be 100-599 or NULL |
 
 ---
 
@@ -195,11 +203,27 @@ Test coverage includes:
 - Website creation validation
 - Duplicate website prevention
 - Pause/resume functionality
+- Database constraint validation (timer range, response time, HTTP status codes)
 
 To run the test suite:
 ```bash
 python manage.py test monitor
 ```
+
+---
+
+## 📊 Monitoring History Visualization
+
+The website detail page displays monitoring history with:
+
+- **Response-time chart**: Full available history visualized with Chart.js (chronological order, oldest to newest)
+- **Historical table**: Latest 20 checks displayed (newest to oldest)
+- **Status markers**: Green (`.text-up`) for successful checks, red (`.text-down`) for failed checks
+- **Interactive tooltips**: Show timestamp, status, response time, and HTTP status code on hover
+- **Timeline labels**: First, middle, and last timestamps displayed on the x-axis
+- **Entrance animation**: One-time chart animation using `easeOutQuart` easing
+
+**Scalability**: Full-history loading into memory will require pagination or time-range filtering when DRF API is implemented.
 
 ---
 
@@ -317,32 +341,13 @@ PingRadar is currently a learning-focused project.
 
 Current limitations:
 
-- Uses SQLite for development
+- Uses SQLite for development (PostgreSQL migration planned for production)
 - Monitoring worker runs separately
 - No notification system yet
 - Background scheduling is basic
-- Dashboard queries can be optimized further
-
-### Database Query Optimization
-
-The dashboard's downtime calculation previously had an N+1 query issue because it retrieved the latest status check separately for each active website.
-
-**Implemented improvement:**
-
-- Used Django's `Prefetch()` with an ordered, sliced queryset to retrieve only the latest `StatusCheck` for each active `Website`.
-- Replaced individual database lookups inside the website iteration with batched retrieval.
-- Avoided loading the complete status-check history when only the latest check was required.
-
-This reduces database round trips in the dashboard's downtime calculation as the number of monitored websites grows.
-
-**Remaining improvements:**
-
-- Use conditional aggregation and database annotations to optimize website statistics.
-- Review template-level database access for additional N+1 queries.
-- Measure query counts and execution time to verify end-to-end dashboard performance.
-- Continue optimizing query planning as monitoring data grows.
-
-Future versions will focus on production deployment improvements.
+- Detail view loads complete history into memory (may need pagination in future)
+- Historical pause/resume event tracking not implemented
+- DuckDB integration not yet implemented (planned for analytics)
 
 ---
 

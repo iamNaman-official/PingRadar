@@ -225,6 +225,45 @@ and verifies:
 latest_check() == check3
 ```
 
+## Database Constraint Testing
+
+The test suite verifies database-level `CheckConstraint` enforcement using Django's `IntegrityError` and `transaction.atomic()`.
+
+### Timer Validation Tests
+
+| Test | Purpose |
+|------|---------|
+| `test_timer_below_minimum_is_rejected_by_database` | Verifies timer < 5 seconds is rejected |
+| `test_timer_above_maximum_is_rejected_by_database` | Verifies timer > 10800 seconds is rejected |
+| `test_timer_boundary_values_are_allowed` | Verifies timer = 5 and timer = 10800 are accepted |
+
+These tests use nested `transaction.atomic()` blocks to catch the `IntegrityError` raised by SQLite when constraint violations occur.
+
+### StatusCheck Validation Tests
+
+| Test | Purpose |
+|------|---------|
+| `test_negative_response_time_is_rejected_by_database` | Verifies negative `response_time_ms` is rejected |
+| `test_http_status_code_below_minimum_is_rejected_by_database` | Verifies status_code < 100 is rejected |
+| `test_http_status_code_above_maximum_is_rejected_by_database` | Verifies status_code > 599 is rejected |
+| `test_nullable_status_check_fields_are_allowed` | Verifies NULL values for `response_time_ms` and `status_code` are accepted |
+| `test_zero_response_time_is_allowed` | Verifies `response_time_ms = 0` is accepted |
+| `test_http_status_code_boundary_values_are_allowed` | Verifies status_code = 100 and 599 are accepted |
+
+### Test Methodology
+
+Tests wrap constraint-violating operations in:
+
+```python
+with self.assertRaises(IntegrityError):
+    with transaction.atomic():
+        Model.objects.create(...violates_constraint...)
+```
+
+This ensures the database properly enforces constraints and raises `IntegrityError` when rules are broken.
+
+All tests run in an isolated test database created by Django's test framework.
+
 ---
 
 # 📊 StatusCheck Testing

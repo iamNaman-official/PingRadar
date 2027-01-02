@@ -455,30 +455,53 @@ Possible technologies:
 
 ## Dashboard Query Optimization
 
-The dashboard currently has potential N+1 query issues when retrieving website monitoring information.
+**Status: Implemented**
 
-Example:
+The dashboard has been optimized using Django ORM techniques:
 
+- `aggregate()` for counting total, active, and paused websites in a single query.
+- `annotate()` to calculate `total_checks` and `up_checks` per website.
+- `Prefetch()` with sliced queryset to batch-retrieve only the latest `StatusCheck` for each website.
+- Templates reuse prefetched results, eliminating N+1 queries.
+
+### Website Detail View
+
+The detail view loads complete monitoring history in one query:
+
+```python
+all_checks = list(website.checks.all())
 ```
-Fetch all websites
 
-       |
+The timeline chart displays the complete available history chronologically, oldest to newest. The historical table shows **latest 20 checks displayed newest first**.
 
-Fetch latest StatusCheck separately for each website
-```
+**Scalability**: Full-history loading into memory will require pagination or time-range filtering when DRF API is implemented.
 
-For a small number of websites this works correctly.
+## Monitoring History Visualization
 
-However, with thousands of monitored websites, this can create unnecessary database queries.
+The website detail page displays monitoring history with:
 
-Possible improvements:
+- **Response-time chart**: Full available history visualized with Chart.js
+- **Historical table**: Latest 20 checks displayed newest first
+- **Status markers**: Green (`.text-up`) for successful checks, red (`.text-down`) for failed checks
+- **Interactive tooltips**: Show timestamp, status, response time, and HTTP status code on hover
+- **Timeline labels**: First, middle, and last timestamps displayed on the x-axis
+- **Entrance animation**: One-time chart animation using `easeOutQuart` easing
 
-- Django ORM annotations
-- `select_related()`
-- `prefetch_related()`
-- Better query planning
-- Database indexes
-- Cached statistics
+**Not Implemented**: Historical pause/resume event tracking.
+
+## Data Visualization Technologies
+
+- Chart.js for interactive response-time graphs
+- Tailwind CSS for consistent styling
+- JavaScript-driven tooltip interactions
+
+## Future Architecture Limitations
+
+### Database Scalability
+
+The current operational database is SQLite, which is suitable for development but will require migration to PostgreSQL for production workloads.
+
+**DuckDB** is planned for future historical analytics and data analysis workloads, but has not yet been integrated.
 
 ---
 

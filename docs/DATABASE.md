@@ -512,9 +512,9 @@ Website
 
 # 🔒 Database Constraints
 
-PingRadar prevents duplicate website monitoring entries for the same user.
+PingRadar enforces data integrity through database-level CheckConstraints.
 
-Constraint:
+## Unique Constraint
 
 ```python
 models.UniqueConstraint(
@@ -561,38 +561,95 @@ google.com
 
 is allowed.
 
+## CheckConstraints
+
+### Website Model: timer_range_constraint
+
+```python
+models.CheckConstraint(
+    condition=models.Q(timer__gte=5, timer__lte=10800),
+    name='timer_range_constraint'
+)
+```
+
+Meaning:
+
+The monitoring interval (`timer`) must be between 5 and 10,800 seconds (5 seconds to 3 hours).
+
+### StatusCheck Model: response_time_non_negative
+
+```python
+models.CheckConstraint(
+    condition=models.Q(response_time_ms__gte=0) | models.Q(response_time_ms__isnull=True),
+    name='response_time_non_negative'
+)
+```
+
+Meaning:
+
+`response_time_ms` must be a non-negative integer or NULL.
+
+### StatusCheck Model: status_code_valid_range
+
+```python
+models.CheckConstraint(
+    condition=models.Q(status_code__gte=100, status_code__lte=599) | models.Q(status_code__isnull=True),
+    name='status_code_valid_range'
+)
+```
+
+Meaning:
+
+`status_code` must be a valid HTTP status code (100-599) or NULL.
+
+## Why Database-Level Constraints?
+
+Database-level constraints supplement view-level validation by:
+
+1. **Enforcing data integrity at the storage layer**: Valid data is guaranteed regardless of how it's written (views, management commands, direct queries).
+
+2. **Preventing data corruption**: Application bugs or bypass attempts cannot violate business rules.
+
+3. **Raising IntegrityError**: Django raises `IntegrityError` when constraints are violated, which can be caught and handled in application code.
+
+4. **Acting as a safety net**: Ensures consistency across multiple code paths that may write to the database.
+
 ---
 
 # ⚡ Database Indexing
 
-PingRadar adds an index for StatusCheck queries.
+PingRadar uses SQLite indexes to optimize common query patterns.
 
-Implementation:
+## Index Structures
 
-```python
-models.Index(
-    fields=[
-        'website',
-        '-timestamp'
-    ]
-)
-```
+### Website Model Indexes
 
-Purpose:
+| Physical Index Name | Structure | Purpose |
+|---------------------|-----------|---------|
+| `monitor_website_owner_id_f574542f` | `owner_id` | Filtering websites by owner |
+| `sqlite_autoindex_monitor_website_1` | `(owner_id, url)` | Enforcing website uniqueness per user |
 
-Improve queries like:
+### StatusCheck Model Indexes
 
-```python
-website.checks.all()
-```
+| Physical Index Name | Structure | Purpose |
+|---------------------|-----------|---------|
+| `monitor_sta_website_f7a5c1_idx` | `(website_id ASC, timestamp DESC)` | Per-website history and latest-check retrieval |
+| `monitor_statuscheck_timestamp_37bdd8af` | `timestamp` | Global timestamp ordering |
+| `monitor_statuscheck_website_id_cf50a259` | `website_id` | Foreign-key lookups and related queries |
 
-Especially:
+## EXPLAIN QUERY PLAN Findings
 
-- Latest status checks
-- Monitoring history
-- Dashboard loading
+Index usage was verified using SQLite's `EXPLAIN QUERY PLAN` on representative application queries:
 
-The index helps the database locate recent checks faster.
+- **Website owner filtering** (`Website.objects.filter(owner=user)`) uses `monitor_website_owner_id_f574542f`.
+- **Dashboard aggregation** (count queries with foreign key lookups) uses `monitor_statuscheck_website_id_cf50a259`.
+- **Per-website history retrieval** (`website.checks.all()`) uses `monitor_sta_website_f7a5c1_idx`.
+- **Latest-check prefetch** (`Prefetch(..., queryset=StatusCheck.objects.order_by("-timestamp")[:1])`) uses `monitor_sta_website_f7a5c1_idx`.
+- **Global timestamp ordering** uses `monitor_statuscheck_timestamp_37bdd8af`.
+
+## Index Audit Summary
+
+No indexes were added or removed during this audit. The existing indexes effectively support the application's primary query patterns.
 
 ---
 
@@ -673,16 +730,6 @@ ordering = ['-timestamp']
 
 ---
 
-# response_time_history()
-
-```python
-website.response_time_history()
-```
-
-Provides response time data for charts.
-
-Returns:
-
 ```python
 {
     "labels": [],
@@ -757,45 +804,87 @@ SQLite → PostgreSQL
 
 ## Query Optimization
 
-The dashboard's downtime calculation previously had an N+1 query problem when retrieving the latest `StatusCheck` for each active `Website`.
+### Dashboard Optimization
 
-### Previous Query Pattern
+The dashboard view uses Django ORM optimizations to eliminate N+1 query problems:
 
-```text
-Fetch active websites
-        |
-        v
-Fetch latest StatusCheck separately
-for every website
-```
-
-This resulted in additional database queries proportional to the number of active websites.
-
-### Implemented Optimization
-
-Used Django's `Prefetch()` with an ordered and sliced queryset:
+**Implementation:**
 
 ```python
-active_websites = websites.filter(is_paused=False).prefetch_related(
-    Prefetch(
-        "checks",
-        queryset=StatusCheck.objects.order_by("-timestamp")[:1],
-        to_attr="latest_checks",
+# Aggregate counts in a single query
+site_stats = base_websites.aggregate(
+    total_sites=Count("id"),
+    active_sites=Count("id", filter=Q(is_paused=False)),
+    paused_sites=Count("id", filter=Q(is_paused=True)),
+)
+
+# Annotate counts and prefetch latest check in one batch
+websites = (
+    base_websites.annotate(
+        total_checks=Count("checks"),
+        up_checks=Count("checks", filter=Q(checks__is_up=True)),
+    )
+    .prefetch_related(
+        Prefetch(
+            "checks",
+            queryset=StatusCheck.objects.order_by("-timestamp")[:1],
+            to_attr="latest_checks",
+        )
     )
 )
 ```
 
-This retrieves active websites and their latest status checks using batched database queries instead of individual lookups for each website.
+**Techniques Applied:**
 
-The sliced prefetch also ensures that only the latest status check per website is retrieved, rather than loading the complete monitoring history.
+- `aggregate()` calculates total, active, and paused website counts without iterating.
+- `annotate()` computes `total_checks` and `up_checks` attributes in a single database query.
+- `Prefetch()` with `to_attr="latest_checks"` retrieves only the latest `StatusCheck` per website using a batched query.
+- Templates reuse prefetched results (`site.latest_checks[0]`) instead of calling `latest_check()` which would trigger additional queries.
+
+### Website Detail Optimization
+
+The website detail view retrieves all monitoring history efficiently:
+
+**Implementation:**
+
+```python
+website = get_object_or_404(
+    Website.objects.filter(owner=request.user).annotate(
+        total_checks=Count("checks"),
+        up_checks=Count("checks", filter=Q(checks__is_up=True)),
+    ),
+    id=website_id,
+)
+
+# Fetch complete history in one query
+all_checks = list(website.checks.all())
+
+# Use same list for table (first 20) and chart (all)
+recent_checks = all_checks[:20]
+check_history = _build_check_history(all_checks)
+```
+
+**Key Optimization:**
+
+- Annotated `total_checks` and `up_checks` attributes are reused in templates for uptime calculation.
+- Complete status-check history is fetched once using `website.checks.all()` and materialized into a list.
+- The latest 20 checks for the historical table are derived from the in-memory list.
+- The same list powers the response-time chart visualization.
+
+**Data Transformation:**
+
+The `_build_check_history()` function transforms `StatusCheck` objects into serializable dictionaries for the chart. This is a Python-side operation that works on already-retrieved data—no additional database queries are performed.
+
+**Distinction:**
+
+- **Database retrieval**: Fetching objects from the database (e.g., `website.checks.all()`).
+- **Python-side transformation**: Processing retrieved objects into alternative formats (e.g., `_build_check_history()` converts model instances to dictionaries).
 
 ### Remaining Optimization Opportunities
 
-- Use conditional aggregation and ORM annotations for website statistics.
-- Review template-level database access for additional N+1 queries.
-- Evaluate caching for frequently accessed dashboard statistics.
-- Measure query counts and execution time to validate performance improvements.
-- Continue reviewing query plans as monitoring data grows.
+- Monitor query performance as monitoring history grows significantly.
+- Consider pagination or time-range filtering for websites with thousands of checks.
+- Evaluate caching strategies for frequently accessed statistics.
 
 ---
 

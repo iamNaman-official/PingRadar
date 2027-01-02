@@ -63,7 +63,9 @@ Completed:
 Implemented optimizations:
 
 - Unique constraint preventing duplicate websites per user
-- Indexing for status history queries
+- Composite index for efficient status-check history queries
+- Database-level CheckConstraints for timer range, response time, and HTTP status code validation
+- SQLite index audit verifying query efficiency
 
 
 ---
@@ -78,6 +80,9 @@ Completed:
 - [x] Website CRUD tests
 - [x] Duplicate website validation tests
 - [x] Pause/resume tests
+- [x] Timer range validation tests
+- [x] Response-time validation tests
+- [x] HTTP status-code validation tests
 - [x] GitHub Actions CI pipeline
 - [x] Ruff code quality checks
 - [x] CodeQL security scanning
@@ -335,35 +340,22 @@ Benefits:
 
 ## Current
 
-The dashboard has potential N+1 query problems.
+**Status: Implemented**
 
-Example:
+The dashboard has been optimized using Django ORM techniques:
 
-```
-Fetch websites
+- `aggregate()` for counting websites
+- `annotate()` for per-website statistics
+- `Prefetch()` with sliced queryset for batch-latest-check retrieval
+- Eliminated N+1 queries in dashboard template rendering
 
-       |
+## Remaining Considerations
 
-Fetch latest check for each website
-```
+When monitoring history grows significantly:
 
-This can create unnecessary database queries.
-
-
-## Future Improvements
-
-Use:
-
-- `select_related()`
-- `prefetch_related()`
-- Database annotations
-- Query optimization
-- Cached statistics
-
-
-Goal:
-
-Reduce database load while supporting larger numbers of monitored websites.
+- Monitor query performance for the detail view (currently loads all history in one query)
+- Consider time-range filtering for websites with thousands of checks
+- Evaluate caching for frequently accessed statistics
 
 
 ---
@@ -445,7 +437,26 @@ Possible platforms:
 
 ---
 
-# 10. Monitoring and Observability
+# 8. Monitoring History Visualization
+
+## Current Implementation
+
+The website detail page displays monitoring history with:
+
+- **Response-time chart**: Full available history visualized with Chart.js (chronological order, oldest to newest)
+- **Historical table**: Latest 20 checks displayed (newest to oldest)
+- **Status markers**: Green (`.text-up`) for successful checks, red (`.text-down`) for failed checks
+- **Interactive tooltips**: Show timestamp, status, response time, and HTTP status code on hover
+- **Timeline labels**: First, middle, and last timestamps displayed on the x-axis
+- **Entrance animation**: One-time chart animation using `easeOutQuart` easing
+
+**Not Implemented**: Historical pause/resume event tracking.
+
+**Scalability**: Full-history loading into memory will require pagination or time-range filtering when DRF API is implemented.
+
+---
+
+# 9. Monitoring and Observability
 
 ## Future Improvements
 
