@@ -46,7 +46,7 @@
     <main class="max-w-5xl mx-auto px-6 py-8">
         <a href="{% url 'dashboard' %}" class="text-muted text-sm hover:text-ink transition inline-block mb-6">← Back to dashboard</a>
 
-        {% with latest=website.latest_check %}
+        {% with latest=latest_check %}
         <!-- Website status header: Indicator dot, Name, URL, and Status Badge -->
         <div class="flex items-start justify-between mb-5">
             <div class="flex items-center gap-3">
@@ -162,7 +162,7 @@
                     <tbody>
                         {% for check in recent_checks %}
                             <tr class="border-t border-border">
-                                <td class="px-5 py-2.5 mono text-muted">{{ check.timestamp|date:"H:i:s" }}</td>
+                                <td class="px-5 py-2.5 mono text-muted">{{ check.timestamp|date:"d M Y, H:i:s" }}</td>
                                 <td class="px-5 py-2.5">
                                     <span class="font-semibold text-xs uppercase tracking-wide {% if check.is_up %}text-up{% else %}text-down{% endif %}">
                                         {% if check.is_up %}Up{% else %}Down{% endif %}
@@ -223,18 +223,175 @@
     {% if recent_checks %}
         <script>
             const chartData = JSON.parse('{{ chart_data|escapejs }}');
-            new Chart(document.getElementById('responseTimeChart'), {
+
+            // Format timestamps
+            const chartLabels = chartData.map(check =>
+                new Date(check.timestamp).toLocaleString(undefined, {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                })
+            );
+
+            // Extract response times
+            const responseTimes = chartData.map(check =>
+                check.response_time_ms
+            );
+
+            // Assign colours according to check status
+            const statusColors = chartData.map(check =>
+                check.is_up ? '#34D399' : '#F87171'
+            );
+
+            const ctx = document.getElementById('responseTimeChart');
+
+            new Chart(ctx, {
                 type: 'line',
+
                 data: {
-                    labels: chartData.labels,
-                    datasets: [{ label: 'Response time (ms)', data: chartData.response_times, borderColor: '#38BDF8', backgroundColor: 'rgba(56, 189, 248, 0.08)', fill: true, tension: 0.3, pointRadius: 2, pointBackgroundColor: '#38BDF8' }]
+                    labels: chartLabels,
+
+                    datasets: [{
+                        label: 'Response time',
+
+                        data: responseTimes,
+
+                        borderColor: '#38BDF8',
+                        backgroundColor: 'rgba(56, 189, 248, 0.08)',
+
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.3,
+                        spanGaps: false,
+
+                        // Status indicators
+                        pointRadius: 4,
+                        pointHoverRadius: 7,
+                        pointHitRadius: 10,
+
+                        pointBackgroundColor: statusColors,
+                        pointBorderColor: statusColors,
+                        pointBorderWidth: 1.5,
+
+                        pointHoverBackgroundColor: statusColors,
+                        pointHoverBorderColor: '#E6E9EF',
+                        pointHoverBorderWidth: 2
+                    }]
                 },
+
                 options: {
                     responsive: true,
-                    plugins: { legend: { display: false } },
+                    maintainAspectRatio: true,
+
+                    // One-time entrance animation
+                    animation: {
+                        duration: 1200,
+                        easing: 'easeOutQuart'
+                    },
+
+                    interaction: {
+                        mode: 'nearest',
+                        intersect: true
+                    },
+
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+
+                        // Interactive tooltips
+                        tooltip: {
+                            enabled: true,
+                            displayColors: false,
+
+                            callbacks: {
+                                title: function(items) {
+                                    if (!items.length) return '';
+
+                                    const check = chartData[items[0].dataIndex];
+
+                                    return new Date(check.timestamp).toLocaleString();
+                                },
+
+                                label: function(context) {
+                                    const check = chartData[context.dataIndex];
+
+                                    const responseTime =
+                                        check.response_time_ms !== null
+                                            ? `${check.response_time_ms} ms`
+                                            : 'N/A';
+
+                                    const httpStatus =
+                                        check.status_code ?? 'N/A';
+
+                                    return [
+                                        `Status: ${check.is_up ? 'UP' : 'DOWN'}`,
+                                        `Response time: ${responseTime}`,
+                                        `HTTP status: ${httpStatus}`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+
                     scales: {
-                        x: { ticks: { color: '#7C8798', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#232935' } },
-                        y: { ticks: { color: '#7C8798', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#232935' } }
+                        x: {
+                            ticks: {
+                                color: '#7C8798',
+
+                                font: {
+                                    family: 'JetBrains Mono',
+                                    size: 10
+                                },
+
+                                // Show only three important timeline labels
+                                autoSkip: false,
+                                maxRotation: 0,
+                                minRotation: 0,
+
+                                callback: function(value, index) {
+                                    const lastIndex = chartLabels.length - 1;
+                                    const middleIndex = Math.floor(lastIndex / 2);
+
+                                    if (
+                                        index === 0 ||
+                                        index === middleIndex ||
+                                        index === lastIndex
+                                    ) {
+                                        return chartLabels[index];
+                                    }
+
+                                    return '';
+                                }
+                            },
+
+                            grid: {
+                                color: 'rgba(124, 135, 152, 0.12)'
+                            }
+                        },
+
+                        y: {
+                            beginAtZero: true,
+
+                            ticks: {
+                                color: '#7C8798',
+
+                                font: {
+                                    family: 'JetBrains Mono',
+                                    size: 10
+                                },
+
+                                callback: function(value) {
+                                    return `${value} ms`;
+                                }
+                            },
+
+                            grid: {
+                                color: 'rgba(124, 135, 152, 0.15)'
+                            }
+                        }
                     }
                 }
             });
