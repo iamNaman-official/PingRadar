@@ -40,11 +40,14 @@ class Website(models.Model):
         """Returns the latest status check for the website."""
         return self.checks.first()
 
-
     class Meta:
         ordering = ["-created_at"]
         constraints = [
             models.UniqueConstraint(
                 fields=["owner", "url"], name="unique_website_per_user"
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(timer__gte=5, timer__lte=10800),
+                name="timer_range_constraint",
+            ),
         ]
