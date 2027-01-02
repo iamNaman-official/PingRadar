@@ -10,6 +10,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from monitor.models import Website
 
+
 @login_required
 def add_website(request):
     """View to add a new website for monitoring."""
